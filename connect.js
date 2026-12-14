@@ -4,11 +4,13 @@
   'use strict';
   const status = document.getElementById('status');
   const button = document.getElementById('connect');
-  const params = new URLSearchParams(location.hash.slice(1));
+  const fragment = location.hash.slice(1);
+  const compact = /^([0-9.]+:[0-9]+)~([A-Za-z0-9_-]{22})$/.exec(fragment);
+  const params = new URLSearchParams(fragment);
   // Keep the pairing data out of later navigations and referrer headers.
   history.replaceState(null, '', location.pathname);
-  const endpoint = params.get('tv');
-  const pairing = params.get('pair');
+  const endpoint = compact ? `http://${compact[1]}/connect` : params.get('tv');
+  const pairing = compact ? compact[2] : params.get('pair');
   let publicKey = params.get('key');
   const keyHash = params.get('hash');
   const clientId = '301214340083-m1ivcsd5d4gr57ueobbgnh7lhj9g6q2v.apps.googleusercontent.com';
@@ -33,7 +35,7 @@
     } catch { return false; }
   }
   if (!localEndpoint(endpoint) || !/^[A-Za-z0-9_-]{20,}$/.test(pairing || '') ||
-      !(publicKey || /^[A-Za-z0-9_-]{22}$/.test(keyHash || '')) ||
+      !(compact || publicKey || /^[A-Za-z0-9_-]{22}$/.test(keyHash || '')) ||
       !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId || '')) {
     status.textContent = 'This connection link is invalid. Scan a new QR code on your TV.';
     return;
@@ -46,8 +48,14 @@
     if (!publicKey) {
     const config = await fetch(endpoint, { targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error' });
     if (!config.ok) throw new Error('Could not connect to your TV.');
-    const candidateKey = (await config.json()).key;
-    if (encode64((await crypto.subtle.digest('SHA-256', decode64(candidateKey))).slice(0, 16)) !== keyHash) throw new Error('TV identity did not match. Scan a new code.');
+    const info = await config.json();
+    const candidateKey = info.key;
+    if (compact) {
+      const macKey = await crypto.subtle.importKey('raw', decode64(pairing), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+      if (!await crypto.subtle.verify('HMAC', macKey, decode64(info.proof), decode64(candidateKey))) throw new Error('TV identity did not match. Scan a new code.');
+    } else if (encode64((await crypto.subtle.digest('SHA-256', decode64(candidateKey))).slice(0, 16)) !== keyHash) {
+      throw new Error('TV identity did not match. Scan a new code.');
+    }
     publicKey = candidateKey;
     }
     const rsa = await crypto.subtle.importKey('spki', decode64(publicKey),
@@ -66,6 +74,7 @@
     });
     if (!response.ok) throw new Error('Could not connect to your TV. Check Wi-Fi and local network permissions.');
     const reply = await response.json();
+    if (reply.restored === true) { status.textContent = 'Your selection is restored on the TV.'; return; }
     const picker = new URL(reply.pickerUrl);
     if (picker.protocol !== 'https:' || picker.hostname !== 'photos.google.com') {
       throw new Error('The TV returned an unexpected photo picker address.');
