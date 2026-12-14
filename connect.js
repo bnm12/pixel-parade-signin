@@ -5,12 +5,14 @@
   const status = document.getElementById('status');
   const button = document.getElementById('connect');
   const fragment = location.hash.slice(1);
-  const compact = /^([0-9.]+:[0-9]+)~([A-Za-z0-9_-]{22})$/.exec(fragment);
+  const legacyCompact = /^([0-9.]+:[0-9]+)~([A-Za-z0-9_-]{22})$/.exec(fragment);
+  const packed = /^[A-Za-z0-9_-]{30}$/.test(fragment) ? Uint8Array.from(atob(fragment.replace(/-/g, '+').replace(/_/g, '/') + '=='), c => c.charCodeAt(0)) : null;
+  const compact = packed || legacyCompact;
   const params = new URLSearchParams(fragment);
   // Keep the pairing data out of later navigations and referrer headers.
   history.replaceState(null, '', location.pathname);
-  const endpoint = compact ? `http://${compact[1]}/connect` : params.get('tv');
-  const pairing = compact ? compact[2] : params.get('pair');
+  const endpoint = packed ? `http://${Array.from(packed.slice(0, 4)).join('.')}:${packed[4] * 256 + packed[5]}/connect` : legacyCompact ? `http://${legacyCompact[1]}/connect` : params.get('tv');
+  const pairing = packed ? btoa(String.fromCharCode(...packed.slice(6))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : legacyCompact ? legacyCompact[2] : params.get('pair');
   let publicKey = params.get('key');
   const keyHash = params.get('hash');
   const clientId = '301214340083-m1ivcsd5d4gr57ueobbgnh7lhj9g6q2v.apps.googleusercontent.com';
