@@ -33,7 +33,7 @@
     } catch { return false; }
   }
   if (!localEndpoint(endpoint) || !/^[A-Za-z0-9_-]{20,}$/.test(pairing || '') ||
-      !(publicKey || /^[A-Za-z0-9_-]{43}$/.test(keyHash || '')) ||
+      !(publicKey || /^[A-Za-z0-9_-]{22}$/.test(keyHash || '')) ||
       !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId || '')) {
     status.textContent = 'This connection link is invalid. Scan a new QR code on your TV.';
     return;
@@ -46,8 +46,9 @@
     if (!publicKey) {
     const config = await fetch(endpoint, { targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error' });
     if (!config.ok) throw new Error('Could not connect to your TV.');
-    publicKey = (await config.json()).key;
-    if (encode64(await crypto.subtle.digest('SHA-256', decode64(publicKey))) !== keyHash) throw new Error('TV identity did not match. Scan a new code.');
+    const candidateKey = (await config.json()).key;
+    if (encode64((await crypto.subtle.digest('SHA-256', decode64(candidateKey))).slice(0, 16)) !== keyHash) throw new Error('TV identity did not match. Scan a new code.');
+    publicKey = candidateKey;
     }
     const rsa = await crypto.subtle.importKey('spki', decode64(publicKey),
       { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
