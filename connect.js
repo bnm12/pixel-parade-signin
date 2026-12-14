@@ -9,8 +9,9 @@
   history.replaceState(null, '', location.pathname);
   const endpoint = params.get('tv');
   const pairing = params.get('pair');
-  const publicKey = params.get('key');
-  const clientId = params.get('client');
+  let publicKey = params.get('key');
+  const keyHash = params.get('hash');
+  const clientId = '301214340083-m1ivcsd5d4gr57ueobbgnh7lhj9g6q2v.apps.googleusercontent.com';
   const scope = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
 
   function decode64(value) {
@@ -32,7 +33,7 @@
     } catch { return false; }
   }
   if (!localEndpoint(endpoint) || !/^[A-Za-z0-9_-]{20,}$/.test(pairing || '') ||
-      !/^[A-Za-z0-9_-]+$/.test(publicKey || '') ||
+      !(publicKey || /^[A-Za-z0-9_-]{43}$/.test(keyHash || '')) ||
       !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId || '')) {
     status.textContent = 'This connection link is invalid. Scan a new QR code on your TV.';
     return;
@@ -41,6 +42,12 @@
   async function sendToken(result) {
     if (result.error || !result.access_token || !Number.isFinite(Number(result.expires_in))) {
       throw new Error('Google did not grant access.');
+    }
+    if (!publicKey) {
+    const config = await fetch(endpoint, { targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error' });
+    if (!config.ok) throw new Error('Could not connect to your TV.');
+    publicKey = (await config.json()).key;
+    if (encode64(await crypto.subtle.digest('SHA-256', decode64(publicKey))) !== keyHash) throw new Error('TV identity did not match. Scan a new code.');
     }
     const rsa = await crypto.subtle.importKey('spki', decode64(publicKey),
       { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
