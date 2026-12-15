@@ -105,8 +105,17 @@
     }
     if (!response.ok) throw new Error('Could not connect to your TV. Check Wi-Fi and local network permissions.');
     const reply = await response.json();
+    const temporary = offline && reply.renewable === false;
     if (reply.restored === true) {
-      finish('Back on screen', 'Your photos are ready on your TV.', true);
+      if (temporary) {
+        finish(
+          'Connected temporarily',
+          'Your photos are ready on your TV, but Google did not return a renewal token. Sign-in will expire in about an hour unless you remove Pixel Parade in your Google Account permissions and reconnect.',
+          true
+        );
+      } else {
+        finish('Back on screen', 'Your photos are ready on your TV.', true);
+      }
       return;
     }
     const picker = new URL(reply.pickerUrl);
@@ -115,7 +124,9 @@
     }
     step.textContent = 'TV CONNECTED';
     title.textContent = 'Choose your photos';
-    description.textContent = 'Tap Done in Google Photos to start viewing on TV.';
+    description.textContent = temporary
+      ? 'Tap Done in Google Photos to start viewing. Google did not return a renewal token, so this sign-in will last about an hour.'
+      : 'Tap Done in Google Photos to start viewing on TV.';
     note.hidden = true;
     status.textContent = 'Opening Google Photos…';
     button.textContent = 'Open Google Photos';
@@ -149,7 +160,7 @@
           : 'Sign-in was cancelled. You can try again when ready.')
       };
       const oauth = google.accounts.oauth2;
-      if (offline) oauth.initCodeClient({ ...options, ux_mode: 'popup', select_account: true }).requestCode();
+      if (offline) oauth.initCodeClient({ ...options, ux_mode: 'popup', prompt: 'select_account consent' }).requestCode();
       else oauth.initTokenClient(options).requestAccessToken();
     } catch {
       retry('Open this link in your phone’s browser and try again.');
