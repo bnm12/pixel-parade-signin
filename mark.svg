@@ -1,0 +1,24 @@
+<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="g0" x1="0" y1="0" x2="0.35" y2="1">
+<stop stop-color="#FFB55B"/>
+<stop offset="1" stop-color="#FF547E"/>
+</linearGradient>
+<linearGradient id="g1" x1="0" y1="0" x2="0.35" y2="1">
+<stop stop-color="#FF559A"/>
+<stop offset="1" stop-color="#9749FF"/>
+</linearGradient>
+<linearGradient id="g2" x1="0" y1="0" x2="0.35" y2="1">
+<stop stop-color="#D6C1FF"/>
+<stop offset="1" stop-color="#6242E0"/>
+</linearGradient>
+<linearGradient id="g3" x1="0" y1="0" x2="0.35" y2="1">
+<stop stop-color="#5530E1"/>
+<stop offset="1" stop-color="#45F2EB"/>
+</linearGradient>
+</defs>
+<path fill="url(#g0)" d="M6 22Q6 16 12 16H31L23 24H16V49L6 55Z"/>
+<path fill="url(#g1)" d="M13 16Q13 10 19 10H36L28 18H23V52L13 58Z"/>
+<path fill="url(#g2)" d="M20 10Q20 4 26 4H41C65 4 65 40 41 40H31V54L20 61ZM31 15V29H41C50 29 50 15 41 15Z"/>
+<path fill="url(#g3)" d="M20 42L31 31Q33 29 36 29H41C50 29 50 15 41 15C56 15 60 40 41 40H36Q34 40 32 42L20 54Z"/>
+</svg>

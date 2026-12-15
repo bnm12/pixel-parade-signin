@@ -1,9 +1,35 @@
-/* The fragment is displayed as a QR code by the TV. It contains a public key,
-   a one-time pairing secret, a local address and a public OAuth client ID. */
+/* The TV puts the one-time pairing data in the URL fragment. */
 (() => {
   'use strict';
   const status = document.getElementById('status');
   const button = document.getElementById('connect');
+  const title = document.getElementById('title');
+  const description = document.getElementById('description');
+  const step = document.getElementById('step');
+  const note = document.getElementById('note');
+  const query = new URLSearchParams(location.search);
+  const resume = query.has('r');
+  const offline = query.get(resume ? 'r' : 'v') === '7';
+  if (resume) {
+    title.textContent = 'Reconnect your TV';
+    description.textContent = 'Use the same Google account to return to your photos. You won’t need to choose them again if the selection is still available.';
+  }
+  if (offline) note.textContent = 'This TV can stay signed in until you sign out or Google withdraws access. Keep both devices on the same Wi-Fi and allow local network access.';
+  function finish(heading, message, success) {
+    document.body.dataset.state = success ? 'done' : 'error';
+    step.textContent = success ? 'CONNECTED' : 'NEW CODE NEEDED';
+    title.textContent = heading;
+    description.textContent = message;
+    button.hidden = true;
+    note.hidden = true;
+    status.textContent = success ? 'You can close this tab.' : 'Return to Pixel Parade on your TV to try again.';
+  }
+  function retry(message) {
+    document.body.dataset.state = 'error';
+    button.disabled = false;
+    button.textContent = 'Try again';
+    status.textContent = message;
+  }
   const fragment = location.hash.slice(1);
   const legacyCompact = /^([0-9.]+:[0-9]+)~([A-Za-z0-9_-]{22})$/.exec(fragment);
   const packed = /^[A-Za-z0-9_-]{30}$/.test(fragment) ? Uint8Array.from(atob(fragment.replace(/-/g, '+').replace(/_/g, '/') + '=='), c => c.charCodeAt(0)) : null;
@@ -39,34 +65,33 @@
   if (!localEndpoint(endpoint) || !/^[A-Za-z0-9_-]{20,}$/.test(pairing || '') ||
       !(compact || publicKey || /^[A-Za-z0-9_-]{22}$/.test(keyHash || '')) ||
       !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId || '')) {
-    status.textContent = 'This connection link is invalid. Scan a new QR code on your TV.';
+    finish('Scan a new code', 'Open Google Photos in Pixel Parade and scan the code on the TV.', false);
     return;
   }
 
   async function sendToken(result) {
-    if (result.error || !result.access_token || !Number.isFinite(Number(result.expires_in))) {
+    if (result.error || (offline ? !result.code : !result.access_token || !Number.isFinite(Number(result.expires_in)))) {
       throw new Error('Google did not grant access.');
     }
     if (!publicKey) {
-    const config = await fetch(endpoint, { targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error' });
-    if (!config.ok) throw new Error('Could not connect to your TV.');
-    const info = await config.json();
-    const candidateKey = info.key;
-    if (compact) {
-      const macKey = await crypto.subtle.importKey('raw', decode64(pairing), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-      if (!await crypto.subtle.verify('HMAC', macKey, decode64(info.proof), decode64(candidateKey))) throw new Error('TV identity did not match. Scan a new code.');
-    } else if (encode64((await crypto.subtle.digest('SHA-256', decode64(candidateKey))).slice(0, 16)) !== keyHash) {
-      throw new Error('TV identity did not match. Scan a new code.');
-    }
-    publicKey = candidateKey;
+      const config = await fetch(endpoint, { targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error' });
+      if (!config.ok) throw new Error('Could not connect to your TV.');
+      const info = await config.json();
+      const candidateKey = info.key;
+      if (compact) {
+        const macKey = await crypto.subtle.importKey('raw', decode64(pairing), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+        if (!await crypto.subtle.verify('HMAC', macKey, decode64(info.proof), decode64(candidateKey))) throw new Error('TV identity did not match. Scan a new code.');
+      } else if (encode64((await crypto.subtle.digest('SHA-256', decode64(candidateKey))).slice(0, 16)) !== keyHash) {
+        throw new Error('TV identity did not match. Scan a new code.');
+      }
+      publicKey = candidateKey;
     }
     const rsa = await crypto.subtle.importKey('spki', decode64(publicKey),
       { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
     const aes = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const payload = new TextEncoder().encode(JSON.stringify({
-      accessToken: result.access_token, expiresIn: Number(result.expires_in), pairing
-    }));
+    const grant = offline ? { code: result.code } : { accessToken: result.access_token, expiresIn: Number(result.expires_in) };
+    const payload = new TextEncoder().encode(JSON.stringify({ ...grant, pairing }));
     const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, payload);
     const wrapped = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, rsa, await crypto.subtle.exportKey('raw', aes));
     const response = await fetch(endpoint, {
@@ -74,32 +99,63 @@
       body: JSON.stringify({ key: encode64(wrapped), iv: encode64(iv), data: encode64(ciphertext) }),
       targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error'
     });
+    if (response.status === 409) {
+      finish('Check your TV', 'Google Photos could not open this selection. Try the original account or choose new photos.', false);
+      return;
+    }
     if (!response.ok) throw new Error('Could not connect to your TV. Check Wi-Fi and local network permissions.');
     const reply = await response.json();
-    if (reply.restored === true) { status.textContent = 'Your selection is restored on the TV.'; return; }
+    if (reply.restored === true) {
+      finish('Back on screen', 'Your photos are ready on your TV.', true);
+      return;
+    }
     const picker = new URL(reply.pickerUrl);
     if (picker.protocol !== 'https:' || picker.hostname !== 'photos.google.com') {
       throw new Error('The TV returned an unexpected photo picker address.');
     }
+    step.textContent = 'TV CONNECTED';
+    title.textContent = 'Choose your photos';
+    description.textContent = 'Tap Done in Google Photos to start viewing on TV.';
+    note.hidden = true;
+    status.textContent = 'Opening Google Photos…';
+    button.textContent = 'Open Google Photos';
+    button.disabled = false;
+    button.onclick = () => location.assign(picker.href);
+    button.removeEventListener('click', connect);
     location.assign(picker.href);
   }
 
-  button.addEventListener('click', () => {
+  function connect() {
     if (!window.google?.accounts?.oauth2) {
-      status.textContent = 'Google sign-in is still loading. Please try again.';
+      retry('Google sign-in hasn’t loaded. Check your internet connection and try again.');
       return;
     }
-    const client = google.accounts.oauth2.initTokenClient({
-      client_id: clientId, scope, include_granted_scopes: false,
-      callback: result => {
-        status.textContent = 'Connecting to your TV…';
-        sendToken(result).catch(error => { status.textContent = error.message; button.disabled = false; });
-      },
-      error_callback: () => { status.textContent = 'Google sign-in did not finish. Please try again.'; button.disabled = false; }
-    });
+    document.body.dataset.state = 'busy';
     button.disabled = true;
-    client.requestAccessToken();
-  });
-  status.textContent = 'Ready to sign in.';
+    button.textContent = 'Signing in…';
+    status.textContent = 'Continue in the Google window.';
+    try {
+      const options = {
+        client_id: clientId, scope, include_granted_scopes: false,
+        callback: result => {
+          button.textContent = 'Connecting…';
+          status.textContent = resume ? 'Restoring your photos on TV…' : 'Allow local network access if asked.';
+          sendToken(result).catch(error => retry(error instanceof TypeError
+            ? 'Can’t reach the TV. Check Wi-Fi and local network access, then try again.'
+            : error.message));
+        },
+        error_callback: error => retry(error.type === 'popup_failed_to_open'
+          ? 'Allow pop-ups in your browser and try again.'
+          : 'Sign-in was cancelled. You can try again when ready.')
+      };
+      const oauth = google.accounts.oauth2;
+      if (offline) oauth.initCodeClient({ ...options, ux_mode: 'popup', select_account: true }).requestCode();
+      else oauth.initTokenClient(options).requestAccessToken();
+    } catch {
+      retry('Open this link in your phone’s browser and try again.');
+    }
+  }
+  button.addEventListener('click', connect);
+  status.textContent = '';
   button.disabled = false;
 })();

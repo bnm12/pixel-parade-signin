@@ -4,19 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Connect Pixel Parade</title>
-  <link rel="stylesheet" href="style.css">
+  <meta name="theme-color" content="#101019">
+  <title>Connect your TV · Pixel Parade</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css?v=6">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="connect.js?v=5" defer></script>
+  <script src="connect.js?v=7" defer></script>
 </head>
 <body>
   <main>
-    <p class="eyebrow">PIXEL PARADE</p>
-    <h1>Connect your TV</h1>
-    <p>Sign in with the Google account that has your photos. You can then choose what to show on your TV.</p>
-    <p id="status" role="status">Checking the connection…</p>
-    <button id="connect" type="button" disabled>Continue with Google</button>
-    <p class="note">Keep your phone on the same Wi-Fi network as your TV. Your browser may ask to access devices on your local network.</p>
+    <header><img src="mark.svg" width="46" height="46" alt="">Pixel Parade</header>
+    <section>
+      <div id="step">GOOGLE PHOTOS</div>
+      <h1 id="title">Connect your TV</h1>
+      <p id="description">Choose a Google account, then pick the photos you want to show on your TV.</p>
+      <button id="connect" type="button" disabled>Continue with Google</button>
+      <p id="status" role="status" aria-live="polite">Checking the link…</p>
+    </section>
+    <aside id="note">Keep your phone and TV on the same Wi-Fi. Allow local network access if your browser asks.</aside>
   </main>
 </body>
 </html>
