@@ -30,20 +30,6 @@
     button.textContent = 'Try again';
     status.textContent = message;
   }
-  const fragment = location.hash.slice(1);
-  const legacyCompact = /^([0-9.]+:[0-9]+)~([A-Za-z0-9_-]{22})$/.exec(fragment);
-  const packed = /^[A-Za-z0-9_-]{30}$/.test(fragment) ? Uint8Array.from(atob(fragment.replace(/-/g, '+').replace(/_/g, '/') + '=='), c => c.charCodeAt(0)) : null;
-  const compact = packed || legacyCompact;
-  const params = new URLSearchParams(fragment);
-  // Keep the pairing data out of later navigations and referrer headers.
-  history.replaceState(null, '', location.pathname);
-  const endpoint = packed ? `http://${Array.from(packed.slice(0, 4)).join('.')}:${packed[4] * 256 + packed[5]}/connect` : legacyCompact ? `http://${legacyCompact[1]}/connect` : params.get('tv');
-  const pairing = packed ? btoa(String.fromCharCode(...packed.slice(6))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : legacyCompact ? legacyCompact[2] : params.get('pair');
-  let publicKey = params.get('key');
-  const keyHash = params.get('hash');
-  const clientId = '301214340083-m1ivcsd5d4gr57ueobbgnh7lhj9g6q2v.apps.googleusercontent.com';
-  const scope = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
-
   function decode64(value) {
     const text = value.replace(/-/g, '+').replace(/_/g, '/');
     return Uint8Array.from(atob(text + '='.repeat((4 - text.length % 4) % 4)), c => c.charCodeAt(0));
@@ -52,6 +38,16 @@
     return btoa(String.fromCharCode(...new Uint8Array(value)))
       .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
+  const fragment = location.hash.slice(1);
+  const packed = /^[A-Za-z0-9_-]{30}$/.test(fragment) ? decode64(fragment) : null;
+  // Keep the pairing data out of later navigations and referrer headers.
+  history.replaceState(null, '', location.pathname);
+  const endpoint = packed ? `http://${Array.from(packed.slice(0, 4)).join('.')}:${packed[4] * 256 + packed[5]}/connect` : null;
+  const pairing = packed ? encode64(packed.slice(6)) : null;
+  let publicKey = null;
+  const clientId = '301214340083-m1ivcsd5d4gr57ueobbgnh7lhj9g6q2v.apps.googleusercontent.com';
+  const scope = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
+
   function localEndpoint(value) {
     try {
       const url = new URL(value);
@@ -62,9 +58,7 @@
          (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31));
     } catch { return false; }
   }
-  if (!localEndpoint(endpoint) || !/^[A-Za-z0-9_-]{20,}$/.test(pairing || '') ||
-      !(compact || publicKey || /^[A-Za-z0-9_-]{22}$/.test(keyHash || '')) ||
-      !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId || '')) {
+  if (!localEndpoint(endpoint) || !/^[A-Za-z0-9_-]{20,}$/.test(pairing || '')) {
     finish('Scan a new code', 'Open Google Photos in Pixel Parade and scan the code on the TV.', false);
     return;
   }
@@ -77,14 +71,11 @@
       const config = await fetch(endpoint, { targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error' });
       if (!config.ok) throw new Error('Could not connect to your TV.');
       const info = await config.json();
-      const candidateKey = info.key;
-      if (compact) {
-        const macKey = await crypto.subtle.importKey('raw', decode64(pairing), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-        if (!await crypto.subtle.verify('HMAC', macKey, decode64(info.proof), decode64(candidateKey))) throw new Error('TV identity did not match. Scan a new code.');
-      } else if (encode64((await crypto.subtle.digest('SHA-256', decode64(candidateKey))).slice(0, 16)) !== keyHash) {
+      const macKey = await crypto.subtle.importKey('raw', decode64(pairing), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+      if (!await crypto.subtle.verify('HMAC', macKey, decode64(info.proof), decode64(info.key))) {
         throw new Error('TV identity did not match. Scan a new code.');
       }
-      publicKey = candidateKey;
+      publicKey = info.key;
     }
     const rsa = await crypto.subtle.importKey('spki', decode64(publicKey),
       { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
