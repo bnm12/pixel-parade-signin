@@ -8,8 +8,20 @@
   const step = document.getElementById('step');
   const note = document.getElementById('note');
   const query = new URLSearchParams(location.search);
-  const resume = query.has('r');
-  const offline = query.get(resume ? 'r' : 'v') === '7';
+  const share = document.getElementById('share');
+  const provider = share && new Map([
+    ['dropbox', ['Dropbox', 'Paste a shared photo or folder link. For folders, Pixel Parade’s Cloudflare Worker reads the file list. Photos stream directly to your TV.']],
+    ['icloud', ['iCloud', 'Paste the Public Website link from a Shared Album. Anyone with that link can see the album.']],
+    ['immich', ['Immich', 'Paste an HTTPS share link without a password. Make sure your TV can reach your Immich server.']]
+  ]).get(query.get('p'));
+  if (provider) {
+    step.textContent = provider[0];
+    title.textContent = 'Add photos from ' + provider[0];
+    description.textContent = provider[1];
+    share.placeholder = provider[0] + ' link';
+  }
+  const resume = !share && query.has('r');
+  const offline = !share && query.get(resume ? 'r' : 'v') === '7';
   if (resume) {
     title.textContent = 'Reconnect your TV';
     description.textContent = 'Use the same Google account to return to your photos. You won’t need to choose them again if the selection is still available.';
@@ -21,6 +33,7 @@
     title.textContent = heading;
     description.textContent = message;
     button.hidden = true;
+    if (share) { share.value = ''; share.hidden = true; }
     note.hidden = true;
     status.textContent = success ? 'You can close this tab.' : 'Return to Pixel Parade on your TV to try again.';
   }
@@ -59,7 +72,7 @@
     } catch { return false; }
   }
   if (!localEndpoint(endpoint) || !/^[A-Za-z0-9_-]{20,}$/.test(pairing || '')) {
-    finish('Scan a new code', 'Open Google Photos in Pixel Parade and scan the code on the TV.', false);
+    finish('Scan a new code', 'Open Pixel Parade and scan the code on the TV.', false);
     return;
   }
 
@@ -67,6 +80,11 @@
     if (result.error || (offline ? !result.code : !result.access_token || !Number.isFinite(Number(result.expires_in)))) {
       throw new Error('Google did not grant access.');
     }
+    const grant = offline ? { code: result.code } : { accessToken: result.access_token, expiresIn: Number(result.expires_in) };
+    return send(grant);
+  }
+
+  async function send(grant) {
     if (!publicKey) {
       const config = await fetch(endpoint, { targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error' });
       if (!config.ok) throw new Error('Could not connect to your TV.');
@@ -81,7 +99,6 @@
       { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
     const aes = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const grant = offline ? { code: result.code } : { accessToken: result.access_token, expiresIn: Number(result.expires_in) };
     const payload = new TextEncoder().encode(JSON.stringify({ ...grant, pairing }));
     const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, payload);
     const wrapped = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, rsa, await crypto.subtle.exportKey('raw', aes));
@@ -91,11 +108,13 @@
       targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error'
     });
     if (response.status === 409) {
+      if (share) return finish('Check your TV', 'Scan a new code and try a different link.', false);
       finish('Check your TV', 'Google Photos could not open this selection. Try the original account or choose new photos.', false);
       return;
     }
     if (!response.ok) throw new Error('Could not connect to your TV. Check Wi-Fi and local network permissions.');
     const reply = await response.json();
+    if (share) return finish('Link sent', 'Check your TV to see whether the photos opened.', true);
     const temporary = offline && reply.renewable === false;
     if (reply.restored === true) {
       if (temporary) {
@@ -128,6 +147,13 @@
   }
 
   function connect() {
+    if (share) {
+      const link = share.value.trim();
+      if (!/^https:\/\//i.test(link) || link.length > 2048) return retry('Paste a complete HTTPS link.');
+      button.disabled = true;
+      status.textContent = 'Allow local network access if asked.';
+      return send({ sharedLink: link }).catch(() => retry('Could not send the link. Check Wi-Fi and scan a new code.'));
+    }
     if (!window.google?.accounts?.oauth2) {
       retry('Google sign-in hasn’t loaded. Check your internet connection and try again.');
       return;
