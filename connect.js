@@ -48,10 +48,14 @@
     return Uint8Array.from(atob(text + '='.repeat((4 - text.length % 4) % 4)), c => c.charCodeAt(0));
   }
   function encode64(value) {
-    return btoa(String.fromCharCode(...new Uint8Array(value)))
+    const bytes = new Uint8Array(value);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(binary)
       .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
-  const fragment = location.hash.slice(1);
+  const drive = window.oneDrive;
+  const fragment = drive ? drive.restore(location.hash.slice(1)) : location.hash.slice(1);
   const packed = /^[A-Za-z0-9_-]{30}$/.test(fragment) ? decode64(fragment) : null;
   // Keep the pairing data out of later navigations and referrer headers.
   history.replaceState(null, '', location.pathname);
@@ -107,6 +111,12 @@
       body: JSON.stringify({ key: encode64(wrapped), iv: encode64(iv), data: encode64(ciphertext) }),
       targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error'
     });
+    if (drive) {
+      if (!response.ok) throw new Error('Transfer interrupted');
+      const reply = await response.json();
+      if (Boolean(reply.more) !== grant.more) throw new Error('Unexpected transfer response');
+      return;
+    }
     if (response.status === 409) {
       if (share) return finish('Check your TV', 'Scan a new code and try a different link.', false);
       finish('Check your TV', 'Google Photos could not open this selection. Try the original account or choose new photos.', false);
@@ -182,6 +192,10 @@
     } catch {
       retry('Open this link in your phone’s browser and try again.');
     }
+  }
+  if (drive) {
+    drive.start({ fragment, encode64, send, button, status, title, description, finish });
+    return;
   }
   button.addEventListener('click', connect);
   status.textContent = '';
