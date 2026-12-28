@@ -7,9 +7,8 @@
   <meta name="theme-color" content="#101019">
   <title>Connect your TV · Pixel Parade</title>
   <link rel="icon" href="mark.svg">
-  <link rel="stylesheet" href="style.css?v=6">
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="connect.js?v=12" defer></script>
+  <link rel="stylesheet" href="style.css?v=8">
+  <script src="connect.js?v=16" defer></script>
 </head>
 <body>
   <main>
@@ -18,7 +17,21 @@
       <div id="step">GOOGLE PHOTOS</div>
       <h1 id="title">Connect your TV</h1>
       <p id="description">Choose a Google account, then pick the photos you want to show on your TV.</p>
+      <div id="visit" hidden>
+        <input id="collection" maxlength="24" autocomplete="off" placeholder="Collection name (optional)" aria-label="Collection name">
+        <input id="contributor" maxlength="24" autocomplete="off" placeholder="Your name (optional)" aria-label="Contributor name">
+        <select id="provider" aria-label="Choose a photo source">
+          <option value="picker">Google Photos</option>
+          <option value="dropbox">Dropbox</option>
+          <option value="icloud">iCloud Shared Album</option>
+          <option value="immich">Immich</option>
+        </select>
+        <input id="link" hidden type="url" maxlength="2048" placeholder="https://…" aria-label="Sharing link" autocomplete="off" spellcheck="false">
+      </div>
+      <a id="picker" hidden target="_blank" rel="noopener noreferrer">Choose photos in Google Photos ↗</a>
       <button id="connect" type="button" disabled>Continue with Google</button>
+      <button id="cancel" class="secondary" type="button" hidden>Cancel selection</button>
+      <button id="done" class="secondary" type="button" hidden>Finish and view on TV</button>
       <p id="status" role="status" aria-live="polite">Checking the link…</p>
     </section>
     <aside id="note">Keep your phone and TV on the same Wi-Fi. Allow local network access if your browser asks.</aside>

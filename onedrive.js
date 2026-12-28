@@ -1,15 +1,16 @@
-/* Personal OneDrive. Keep Microsoft credentials in the browser, never in the gallery. */
+/* Shared private folder picker. Provider credentials stay in browser memory. */
 window.oneDrive = (() => {
-  const clientId = '03815177-2dad-4058-89ad-96d42b2fd6da';
+  const dropbox = window.dropbox;
+  const clientId = dropbox ? dropbox.clientId : '03815177-2dad-4058-89ad-96d42b2fd6da';
   const authority = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/';
   const graph = 'https://graph.microsoft.com';
   const redirect = location.origin + location.pathname;
-  const scope = 'https://graph.microsoft.com/Files.Read';
-  const sessionKey = 'pixel-parade-onedrive';
+  const scope = dropbox ? 'files.metadata.read files.content.read' : 'https://graph.microsoft.com/Files.Read';
+  const sessionKey = dropbox ? 'pixel-parade-dropbox' : 'pixel-parade-onedrive';
   let callback;
 
   function restore(fragment) {
-    const params = new URLSearchParams(fragment);
+    const params = new URLSearchParams(dropbox ? location.search : fragment);
     const saved = sessionStorage.getItem(sessionKey);
     sessionStorage.removeItem(sessionKey);
     if (!params.has('code') && !params.has('error')) return fragment;
@@ -26,31 +27,39 @@ window.oneDrive = (() => {
     const state = random();
     const challenge = encode64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
     sessionStorage.setItem(sessionKey, JSON.stringify({ verifier, state, fragment, expires: Date.now() + 300000 }));
-    location.assign(authority + 'authorize?' + new URLSearchParams({
-      client_id: clientId, response_type: 'code', response_mode: 'fragment', redirect_uri: redirect,
-      scope, state, code_challenge_method: 'S256', code_challenge: challenge, prompt: 'select_account'
+    const endpoint = dropbox ? 'https://www.dropbox.com/oauth2/authorize' : authority + 'authorize';
+    location.assign(endpoint + '?' + new URLSearchParams({
+      client_id: clientId, response_type: 'code', redirect_uri: redirect,
+      ...(dropbox ? { token_access_type: 'online' } : { response_mode: 'fragment', prompt: 'select_account' }),
+      scope, state, code_challenge_method: 'S256', code_challenge: challenge
     }));
   }
 
   async function token() {
     if (!callback.code) throw new Error('Cancelled');
-    const result = await fetch(authority + 'token', {
+    const result = await fetch(dropbox ? 'https://api.dropboxapi.com/oauth2/token' : authority + 'token', {
       method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
-      body: new URLSearchParams({ client_id: clientId, scope, grant_type: 'authorization_code',
+      body: new URLSearchParams({ client_id: clientId, ...(dropbox ? {} : { scope }), grant_type: 'authorization_code',
         redirect_uri: redirect, code: callback.code, code_verifier: callback.verifier })
     });
     callback = null;
     const grant = await result.json();
     if (!result.ok || !grant.access_token) throw new Error('Sign-in failed');
-    return grant.access_token;
+    if (!dropbox) return grant.access_token;
+    if (!grant.account_id) throw new Error('Missing account');
+    return { token: grant.access_token, account: grant.account_id };
   }
 
   async function list(access, folder) {
+    if (dropbox) return dropbox.list(access, folder);
     const path = folder ? 'items/' + encodeURIComponent(folder) : 'root';
     let next = graph + '/v1.0/me/drive/' + path + '/children?$expand=thumbnails';
     const folders = [], photos = [];
-    let drive;
+    let drive, folderId = folder;
+    const pages = new Set();
     while (next) {
+      if (pages.has(next) || pages.size >= 5000) throw new Error('Invalid pagination');
+      pages.add(next);
       const url = new URL(next);
       if (url.origin !== graph || !url.pathname.startsWith('/v1.0/')) throw new Error('Invalid page');
       const response = await fetch(url, { headers: { Authorization: 'Bearer ' + access },
@@ -59,22 +68,48 @@ window.oneDrive = (() => {
       const page = await response.json();
       for (const item of page.value) {
         if (item.remoteItem) continue;
-        if (item.folder) folders.push({ id: item.id, name: item.name });
+        if (item.folder) {
+          if (!item.id) throw new Error('Invalid folder');
+          folders.push({ id: item.id, name: item.name });
+        }
         const image = item['@microsoft.graph.downloadUrl'];
-        if (!image || !item.file?.mimeType?.startsWith('image/')) continue;
+        if (!item.folder && (!image || !item.file?.mimeType?.startsWith('image/'))) continue;
         drive ??= item.parentReference.driveId;
-        if (!drive || drive !== item.parentReference.driveId) throw new Error('Unexpected drive');
+        folderId ??= item.parentReference.id;
+        if (!drive || drive !== item.parentReference.driveId || !folderId || folderId !== item.parentReference.id)
+          throw new Error('Unexpected folder');
+        if (item.folder) continue;
+        if (photos.length >= 20000) throw new RangeError('Too many photos');
         photos.push({ id: item.id, name: item.name, file: { mimeType: item.file.mimeType },
           image: item.image, photo: { takenDateTime: item.photo?.takenDateTime },
           url: image, preview: item.thumbnails?.[0]?.medium?.url });
       }
       next = page['@odata.nextLink'];
     }
-    return { folders, photos, drive };
+    return { folders, photos, drive, folderId };
+  }
+
+  // Browse one level at a time. Only descend after the user chooses the root.
+  async function tree(access, root, progress = () => {}) {
+    const photos = [...root.photos];
+    const pending = [...root.folders];
+    const seen = new Set([root.folderId]);
+    for (const folder of pending) {
+      if (seen.has(folder.id)) continue;
+      if (seen.size >= 5000) throw new Error('Too many folders');
+      seen.add(folder.id);
+      progress(seen.size, photos.length);
+      const child = await list(access, folder.id);
+      if (child.drive && root.drive !== child.drive) throw new Error('Unexpected drive');
+      if (photos.length + child.photos.length > 20000) throw new RangeError('Too many photos');
+      for (const photo of child.photos) photos.push(photo);
+      for (const nested of child.folders) pending.push(nested);
+    }
+    return { photos, drive: root.drive, folderId: root.folderId };
   }
 
   async function transfer(selection, send) {
-    const { photos, drive } = selection;
+    const { photos, drive, folderId } = selection;
     if (!photos.length || photos.length > 20000) throw new Error('Invalid number of photos');
     const encoder = new TextEncoder();
     let sequence = 0, batch = [], size = 0, total = 0;
@@ -83,14 +118,14 @@ window.oneDrive = (() => {
       total += length;
       if (total > 30 * 1024 * 1024 || length > 80000) throw new Error('Record too large');
       if (size + length > 80000 || batch.length === 200) {
-        await send({ drive, sequence: sequence++, photos: batch, more: true });
+        await send({ drive, folderId, sequence: sequence++, photos: batch, more: true });
         batch = [];
         size = 0;
       }
       batch.push(photo);
       size += length;
     }
-    await send({ drive, sequence, photos: batch, more: false });
+    await send({ drive, folderId, sequence, photos: batch, more: false });
   }
 
   async function start({ fragment, encode64, send, button, status, title, description, finish }) {
@@ -99,6 +134,7 @@ window.oneDrive = (() => {
       folders.replaceChildren();
       finish('Scan a new code', 'Couldn’t open this folder on the TV. Check Wi-Fi and try again.', false);
     }
+    if (!clientId) return finish('Dropbox setup needed', 'Private folders need a registered Dropbox app. Shared links still work.', false);
     if (!callback) {
       status.textContent = '';
       button.disabled = false;
@@ -113,7 +149,7 @@ window.oneDrive = (() => {
       status.textContent = 'Loading folder…';
       const current = stack.at(-1);
       title.textContent = current.name;
-      description.textContent = 'Open a folder or send its photos. Subfolders stay on your phone.';
+      description.textContent = 'Choose a folder to send all its photos, including subfolders.';
       const selection = await list(access, current.id);
       function choice(label, move) {
         const row = document.createElement('button');
@@ -124,23 +160,39 @@ window.oneDrive = (() => {
       if (stack.length > 1) choice('← Back to ' + stack.at(-2).name, () => stack.pop());
       for (const folder of selection.folders) choice(folder.name + ' →', () => stack.push(folder));
       const count = selection.photos.length;
-      status.textContent = count > 20000 ? 'Choose a smaller folder.' : '';
-      button.textContent = count ? 'Send ' + count + (count === 1 ? ' photo' : ' photos') : 'No photos here';
-      button.disabled = !count || count > 20000;
+      status.textContent = '';
+      button.textContent = selection.folders.length ? 'Send folder and subfolders' : count ? 'Send ' + count + (count === 1 ? ' photo' : ' photos') : 'No photos here';
+      button.disabled = !count && !selection.folders.length;
       button.onclick = async () => {
         button.disabled = true;
         button.onclick = null;
-        access = null;
         folders.replaceChildren();
-        status.textContent = 'Sending photo links to the TV…';
         try {
-          await transfer(selection, send);
+          const result = await tree(access, selection, (n, photos) => {
+            status.textContent = 'Scanning folder ' + n + ' · ' + photos + ' photos found';
+          });
+          if (!result.photos.length) {
+            await browse();
+            status.textContent = 'No photos found. Choose another folder.';
+            return;
+          }
+          if (dropbox) await dropbox.resolve(access, result, (i, total) => {
+            status.textContent = 'Preparing photo ' + (i + 1) + ' of ' + total;
+          });
+          access = null;
+          status.textContent = 'Sending photo links to the TV…';
+          await transfer(result, send);
           finish('Photos sent', 'Your TV can now open this folder’s photos.', true);
-        } catch { failed(); }
+        } catch (error) {
+          if (error instanceof RangeError && access) {
+            await browse().catch(failed);
+            status.textContent = 'More than 20,000 photos. Choose a smaller folder.';
+          } else failed();
+        }
       };
     }
     try { access = await token(); await browse(); } catch { failed(); }
   }
 
-  return { restore, start, list, transfer };
+  return { restore, start, list, tree, transfer };
 })();

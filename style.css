@@ -24,7 +24,7 @@ aside, #status { font-size: .92rem; color: #bdbbce }
 aside { padding-inline: .5rem }
 #status { margin-top: 1rem }
 #status:empty { display: none }
-#share {
+#share, #visit input, #visit select {
   width: 100%; box-sizing: border-box; padding: 1rem; margin-top: 1rem;
   font: inherit; border-radius: .75rem; background: #101019; color: white; border: 1px solid #8277b4;
 }
@@ -48,3 +48,8 @@ button:disabled { opacity: .7; cursor: wait }
   button:active { transform: scale(.985) }
   button { transition: transform 100ms }
 }
+
+[hidden] { display: none !important }
+#picker { display: block; padding: 1rem; margin-top: 1rem; border-radius: 1rem; background: #81f1cf; color: #101019; font-weight: 650; text-align: center }
+.secondary { margin-top: .8rem; color: #e4dfff; background: #35304c }
+#visit select { cursor: pointer }

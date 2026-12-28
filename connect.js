@@ -8,9 +8,12 @@
   const step = document.getElementById('step');
   const note = document.getElementById('note');
   const query = new URLSearchParams(location.search);
+  const invitation = query.get("visit");
+  const guest = invitation?.startsWith("guest-");
+  const visit = guest ? invitation.slice(6) : invitation;
   const share = document.getElementById('share');
   const provider = share && new Map([
-    ['dropbox', ['Dropbox', 'Paste a shared photo or folder link. For folders, Pixel Parade’s Cloudflare Worker reads the file list. Photos stream directly to your TV.']],
+    ['dropbox', ['Dropbox', 'Paste a shared photo or folder link. All subfolders are included. For folders, Pixel Parade’s Cloudflare Worker reads the file list. Photos stream directly to your TV.']],
     ['icloud', ['iCloud', 'Paste the Public Website link from a Shared Album. Anyone with that link can see the album.']],
     ['immich', ['Immich', 'Paste an HTTPS share link without a password. Make sure your TV can reach your Immich server.']]
   ]).get(query.get('p'));
@@ -85,7 +88,7 @@
       throw new Error('Google did not grant access.');
     }
     const grant = offline ? { code: result.code } : { accessToken: result.access_token, expiresIn: Number(result.expires_in) };
-    return send(grant);
+    return visit ? sendVisitGrant(grant) : send(grant);
   }
 
   async function send(grant) {
@@ -101,7 +104,7 @@
     }
     const rsa = await crypto.subtle.importKey('spki', decode64(publicKey),
       { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
-    const aes = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
+    const aes = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const payload = new TextEncoder().encode(JSON.stringify({ ...grant, pairing }));
     const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, payload);
@@ -111,6 +114,12 @@
       body: JSON.stringify({ key: encode64(wrapped), iv: encode64(iv), data: encode64(ciphertext) }),
       targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error'
     });
+    if (visit) {
+      if (!response.ok) throw new Error('Visit unavailable');
+      const envelope = await response.json();
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode64(envelope.iv) }, aes, decode64(envelope.data));
+      return JSON.parse(new TextDecoder().decode(plain));
+    }
     if (drive) {
       if (!response.ok) throw new Error('Transfer interrupted');
       const reply = await response.json();
@@ -156,6 +165,162 @@
     location.assign(picker.href);
   }
 
+  function loadGoogle() {
+    if (window.google?.accounts?.oauth2 || document.querySelector('script[data-google]')) return;
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.dataset.google = 'true';
+    script.onerror = () => script.remove();
+    document.head.appendChild(script);
+  }
+
+  // A visit lives only in this tab. The TV owns the destination and checks every operation.
+  function startVisit() {
+    const field = id => document.getElementById(id);
+    const form = field('visit');
+    const name = field('collection');
+    const contributor = field('contributor');
+    const providerSelect = field('provider');
+    const link = field('link');
+    const done = field('done');
+    const picker = field('picker');
+    const cancel = field('cancel');
+    const rename = visit === 'rename';
+    const reconnect = visit === 'reconnect';
+    const phone = encode64(crypto.getRandomValues(new Uint8Array(32)));
+    let sequence = 0;
+    let signedIn = false;
+    let stopped = false;
+    let waiting = false;
+    let timer;
+    let last = null;
+    const randomId = () => encode64(crypto.getRandomValues(new Uint8Array(16)));
+    const details = () => ({ contributor: contributor.value.trim(), name: name.hidden ? '' : name.value.trim() });
+
+    function busy(value) {
+      name.disabled = contributor.disabled = link.disabled = value;
+      button.disabled = done.disabled = cancel.disabled = providerSelect.disabled = value;
+    }
+    function choose() {
+      const google = providerSelect.value === 'picker';
+      if (google && !rename) loadGoogle();
+      link.hidden = google || rename;
+      link.value = '';
+      button.textContent = rename ? 'Save name' : google
+        ? (signedIn ? 'Add more from Google Photos' : 'Continue with Google') : 'Add shared link';
+      description.textContent = rename ? 'Change the name of the collection selected on TV.' :
+        reconnect ? 'Sign in with the original Google account to restore this contribution.' :
+        google ? (guest ? 'Google access stays in memory during this guest session. Choose up to 2,000 photos per batch.' : 'This TV saves your Google access encrypted to reopen your picks. Choose up to 2,000 photos per batch.') :
+        (guest ? 'This TV keeps the link temporarily. ' : 'This TV saves the link encrypted and follows changes. ') + ({
+          dropbox: 'Paste a Dropbox photo or folder link. The Pixel Parade Worker lists the folder and all subfolders.',
+          icloud: 'Paste a public iCloud Shared Album website link.',
+          immich: 'Paste an HTTPS Immich share without a password.'
+        })[providerSelect.value];
+    }
+    function end(text) {
+      stopped = true;
+      clearTimeout(timer);
+      form.hidden = done.hidden = picker.hidden = cancel.hidden = true;
+      finish('All done', text, true);
+    }
+    function show(reply) {
+      if (reply.finished) return end(rename ? 'Name saved on your TV.' : 'Phone access has ended.');
+      if (reply.error) {
+        status.textContent = reply.error;
+        waiting = !!reply.retry;
+        button.hidden = false;
+        picker.hidden = true;
+        cancel.hidden = !waiting;
+        if (waiting) button.textContent = 'Retry selection';
+        else choose();
+        providerSelect.disabled = waiting;
+        return;
+      }
+      if (reply.pending) {
+        waiting = true;
+        providerSelect.disabled = true;
+        button.hidden = true;
+        cancel.hidden = false;
+        if (reply.pickerUrl) {
+          const url = new URL(reply.pickerUrl);
+          if (url.origin !== 'https://photos.google.com') throw new Error('Invalid picker');
+          signedIn = true;
+          if (!guest && !reply.renewable) note.textContent = "Google access is temporary. You may need to reconnect from Sources later.";
+          picker.href = url.href;
+          picker.hidden = false;
+          status.textContent = 'Tap Done in Google Photos, then come back to this tab.';
+        }
+        timer = setTimeout(() => perform({ op: 'status' }), 2000);
+        return;
+      }
+      waiting = false;
+      picker.hidden = cancel.hidden = true;
+      button.hidden = false;
+      if (reply.cancelled) status.textContent = 'Selection cancelled. Earlier imports are unchanged.';
+      else if (reply.added !== undefined) {
+        name.hidden = true;
+        status.textContent = reply.added + ' added · ' + reply.duplicates + ' duplicates skipped';
+        title.textContent = 'Add more photos';
+      } else {
+        form.hidden = false;
+        name.hidden = !rename && !reply.newCollection;
+        contributor.hidden = providerSelect.hidden = rename || reconnect;
+        done.hidden = rename || reconnect;
+        status.textContent = '';
+        step.textContent = 'PHONE CONNECTED';
+        title.textContent = rename ? 'Rename collection' : reconnect ? 'Reconnect Google Photos' : 'Add photos';
+      }
+      choose();
+    }
+    async function perform(data) {
+      if (stopped) return;
+      clearTimeout(timer);
+      busy(true);
+      const request = last || { ...data, phone, sequence, request: randomId() };
+      last = request;
+      try {
+        const reply = await send(request);
+        if (reply.request !== request.request) throw new Error('Unexpected response');
+        last = null;
+        sequence++;
+        busy(false);
+        show(reply);
+      } catch {
+        button.hidden = button.disabled = false;
+        button.textContent = 'Retry connection';
+        status.textContent = 'Check Wi-Fi and retry. If TV access ended, scan a new code. Completed batches stay on TV.';
+      }
+    }
+    providerSelect.value = ['icloud', 'immich', 'dropbox'].includes(visit) ? visit : 'picker';
+    providerSelect.onchange = choose;
+    done.onclick = () => perform({ op: 'finish' });
+    cancel.onclick = () => perform({ op: 'cancel' });
+    button.onclick = () => {
+      if (last) return perform(last);
+      if (sequence === 0) return perform({ op: 'claim' });
+      if (rename) {
+        if (!name.value.trim()) { status.textContent = 'Enter a name.'; return; }
+        return perform({ op: 'rename', name: name.value });
+      }
+      if (waiting) return perform({ op: 'retry', ...details() });
+      if (providerSelect.value !== 'picker') {
+        if (!/^https:\/\//i.test(link.value.trim())) { status.textContent = 'Paste a complete HTTPS link.'; return; }
+        return perform({ op: 'link', provider: providerSelect.value.toUpperCase(), sharedLink: link.value.trim(), ...details() });
+      }
+      if (signedIn) return perform({ op: 'google', ...details() });
+      connect();
+    };
+    button.textContent = 'Connect to TV';
+    button.disabled = false;
+    title.textContent = rename ? 'Rename on TV' : 'Connect to your TV';
+    step.textContent = 'PIXEL PARADE';
+    description.textContent = 'Keep this tab open. Allow local network access to connect to the TV on your Wi-Fi.';
+    note.textContent = 'Only this phone can use this visit. Access ends when the TV closes the screen or after 30 minutes.';
+    if (guest) note.textContent = 'Just viewing · The TV can save this session with everyone’s permission. End the guest session on TV to forget your access.';
+    status.textContent = '';
+    return grant => perform({ op: 'google', ...details(), ...grant });
+  }
+
   function connect() {
     if (share) {
       const link = share.value.trim();
@@ -165,6 +330,7 @@
       return send({ sharedLink: link }).catch(() => retry('Could not send the link. Check Wi-Fi and scan a new code.'));
     }
     if (!window.google?.accounts?.oauth2) {
+      loadGoogle();
       retry('Google sign-in hasn’t loaded. Check your internet connection and try again.');
       return;
     }
@@ -197,6 +363,9 @@
     drive.start({ fragment, encode64, send, button, status, title, description, finish });
     return;
   }
+  const sendVisitGrant = visit ? startVisit() : null;
+  if (visit) return;
+  if (!share) loadGoogle();
   button.addEventListener('click', connect);
   status.textContent = '';
   button.disabled = false;
