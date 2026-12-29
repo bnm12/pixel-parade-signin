@@ -1,6 +1,7 @@
 /* Public OAuth client ID only. Private Dropbox access stays in this tab. */
 window.dropbox = (() => {
   const clientId = 'mgagvsyahyh9201';
+  const PHOTO_EXTENSION = /\.(jpe?g|png|webp|heic|heif|avif)$/i;
   async function api(access, method, data) {
     const response = await fetch('https://api.dropboxapi.com/2/files/' + method, {
       method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
@@ -19,7 +20,7 @@ window.dropbox = (() => {
         if (!entry.id) throw new Error('Missing Dropbox identity');
         if (entry['.tag'] === 'folder') folders.push({ id: entry.id, name: entry.name });
         if (entry['.tag'] !== 'file' || entry.is_downloadable === false ||
-            !/\.(jpe?g|png|webp|heic|heif|avif)$/i.test(entry.name)) continue;
+            !PHOTO_EXTENSION.test(entry.name)) continue;
         if (photos.length >= 20000) throw new RangeError('Too many photos');
         photos.push({ '.tag': 'file', id: entry.id, name: entry.name,
           media_info: { metadata: { '.tag': 'photo' } } });
@@ -33,17 +34,37 @@ window.dropbox = (() => {
   }
 
   // Fetch links only for the chosen tree. Bound concurrent requests on the phone.
-  async function resolve(access, selection, progress) {
+  async function resolve(access, selection, progress = () => {}) {
     const photos = selection.photos;
-    for (let i = 0; i < photos.length; i += 4) {
-      progress(i, photos.length);
-      await Promise.all(photos.slice(i, i + 4).map(async photo => {
-        const reply = await api(access, 'get_temporary_link', { path: photo.id });
-        if (reply.metadata.id !== photo.id || new URL(reply.link).protocol !== 'https:')
-          throw new Error('Invalid Dropbox file');
-        photo.url = reply.link;
-      }));
-    }
+    const total = photos.length;
+    if (!total) return;
+    let next = 0;
+    let completed = 0;
+    let failed = false;
+    progress(0, total);
+    const worker = async () => {
+      while (!failed) {
+        const index = next++;
+        if (index >= total) return;
+        const photo = photos[index];
+        try {
+          const reply = await api(access, 'get_temporary_link', { path: photo.id });
+          if (failed) return;
+          if (reply.metadata.id !== photo.id || new URL(reply.link).protocol !== 'https:')
+            throw new Error('Invalid Dropbox file');
+          photo.url = reply.link;
+          const done = ++completed;
+          if (done < total) progress(done, total);
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
+      }
+    };
+    const concurrency = Math.min(4, total);
+    const workers = [];
+    for (let i = 0; i < concurrency; i++) workers.push(worker());
+    await Promise.all(workers);
   }
   return { clientId, list, resolve };
 })();
