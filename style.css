@@ -22,6 +22,8 @@ h1 { margin: .75rem 0; font-size: clamp(2rem, 8vw, 2.6rem); line-height: 1.1; le
 p { margin: 0; color: #d3d1e1 }
 aside, #status { font-size: .92rem; color: #bdbbce }
 aside { padding-inline: .5rem }
+a { display: inline-block; margin-top: .8rem; color: #cec3ff; text-underline-offset: .2em }
+#disclosure { margin-top: 1rem; color: #e4dff9; font-size: .98rem }
 #status { margin-top: 1rem }
 #status:empty { display: none }
 #share, #visit input, #visit select {

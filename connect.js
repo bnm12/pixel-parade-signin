@@ -25,12 +25,19 @@
   }
   const resume = !share && query.has('r');
   const offline = !share && query.get(resume ? 'r' : 'v') === '7';
+  const disclosure = document.getElementById('disclosure');
+  function showDisclosure(visible) {
+    if (!disclosure) return;
+    disclosure.hidden = !visible;
+    document.getElementById('renewal').hidden = !offline;
+  }
   if (resume) {
     title.textContent = 'Reconnect your TV';
     description.textContent = 'Use the same Google account to return to your photos. You won’t need to choose them again if the selection is still available.';
   }
   if (offline) note.textContent = 'This TV can stay signed in until you sign out or Google withdraws access. Keep both devices on the same Wi-Fi and allow local network access.';
   function finish(heading, message, success) {
+    if (disclosure) disclosure.hidden = true;
     document.body.dataset.state = success ? 'done' : 'error';
     step.textContent = success ? 'CONNECTED' : 'NEW CODE NEEDED';
     title.textContent = heading;
@@ -152,6 +159,7 @@
       throw new Error('The TV returned an unexpected photo picker address.');
     }
     step.textContent = 'TV CONNECTED';
+    if (disclosure) disclosure.hidden = true;
     title.textContent = 'Choose your photos';
     description.textContent = temporary
       ? 'Tap Done in Google Photos to start viewing. Google did not return a renewal token, so this sign-in will last about an hour.'
@@ -203,6 +211,7 @@
     }
     function choose() {
       const google = providerSelect.value === 'picker';
+      showDisclosure(google && !rename);
       if (google && !rename) loadGoogle();
       link.hidden = google || rename;
       link.value = '';
@@ -366,6 +375,7 @@
   const sendVisitGrant = visit ? startVisit() : null;
   if (visit) return;
   if (!share) loadGoogle();
+  showDisclosure(true);
   button.addEventListener('click', connect);
   status.textContent = '';
   button.disabled = false;

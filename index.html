@@ -4,37 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#101019">
-  <title>Connect your TV · Pixel Parade</title>
+  <meta name="theme-color" content="#13102d">
+  <title>Pixel Parade · Photos on Android TV</title>
+  <meta name="description" content="Pick photos on your phone, pass the remote and relive the trip together on Android TV or Google TV.">
+  <script>
+    // Existing TV codes target the site root. Keep the one-time secret in the fragment.
+    if (/^\?[vr]=[67](?:&visit=[a-z-]+)?$/.test(location.search)) {
+      location.replace('connect.html' + location.search + location.hash);
+    }
+  </script>
   <link rel="icon" href="mark.svg">
-  <link rel="stylesheet" href="style.css?v=8">
-  <script src="connect.js?v=16" defer></script>
+  <link rel="stylesheet" href="site.css">
 </head>
 <body>
+  <header>
+    <a class="brand" href="./"><img src="mark.svg" width="40" height="40" alt="">Pixel Parade</a>
+    <a href="privacy.html">Privacy policy</a>
+  </header>
   <main>
-    <header><img src="mark.svg" width="46" height="46" alt="">Pixel Parade</header>
-    <section>
-      <div id="step">GOOGLE PHOTOS</div>
-      <h1 id="title">Connect your TV</h1>
-      <p id="description">Choose a Google account, then pick the photos you want to show on your TV.</p>
-      <div id="visit" hidden>
-        <input id="collection" maxlength="24" autocomplete="off" placeholder="Collection name (optional)" aria-label="Collection name">
-        <input id="contributor" maxlength="24" autocomplete="off" placeholder="Your name (optional)" aria-label="Contributor name">
-        <select id="provider" aria-label="Choose a photo source">
-          <option value="picker">Google Photos</option>
-          <option value="dropbox">Dropbox</option>
-          <option value="icloud">iCloud Shared Album</option>
-          <option value="immich">Immich</option>
-        </select>
-        <input id="link" hidden type="url" maxlength="2048" placeholder="https://…" aria-label="Sharing link" autocomplete="off" spellcheck="false">
+    <section class="hero">
+      <div>
+        <p class="label">Android TV &amp; Google TV</p>
+        <h1>Your trip.<br><em>On the big screen.</em></h1>
+        <p>Pick the photos you want to show, put your phone away and pass the remote.</p>
+        <a class="action" href="#start">How to get started ↓</a>
       </div>
-      <a id="picker" hidden target="_blank" rel="noopener noreferrer">Choose photos in Google Photos ↗</a>
-      <button id="connect" type="button" disabled>Continue with Google</button>
-      <button id="cancel" class="secondary" type="button" hidden>Cancel selection</button>
-      <button id="done" class="secondary" type="button" hidden>Finish and view on TV</button>
-      <p id="status" role="status" aria-live="polite">Checking the link…</p>
+      <img src="show.svg" alt="A pixel art character watching a mountain sunset on TV" width="640" height="320">
     </section>
-    <aside id="note">Keep your phone and TV on the same Wi-Fi. Allow local network access if your browser asks.</aside>
+    <section id="start">
+      <h2>From phone to sofa</h2>
+      <ol class="steps">
+        <li><h3>Scan the code</h3>Open Pixel Parade on your TV. Choose <strong>Add photos → Google Photos</strong>. On the same Wi-Fi, scan the TV code with your phone.</li>
+        <li><h3>Choose the photos</h3>Sign in on your phone and pick the photos for tonight. Tap <strong>Done</strong>, then return to the phone tab to add another batch or finish on the TV.</li>
+        <li><h3>Hand over the remote</h3>Hold Left or Right to skim through the trip. Press <strong>OK</strong> to zoom in, or go back to the grid to find a particular shot.</li>
+      </ol>
+    </section>
+    <section class="sources">
+      <h2>Other ways to watch</h2>
+      <p>Choose <strong>TV &amp; USB</strong> to browse pictures on the TV or a connected drive without signing in to Google Photos. You can also open public iCloud albums, Immich shares and supported Dropbox links.</p>
+      <p>Anyone with the remote may be able to reopen a saved selection. <a href="privacy.html#controls">Learn how to clear it or sign out →</a></p>
+    </section>
   </main>
+  <footer>
+    <span>Pixel Parade</span>
+    <a href="mailto:pixelparadetv@gmail.com">pixelparadetv@gmail.com</a>
+    <a href="privacy.html">Privacy policy</a>
+  </footer>
 </body>
 </html>

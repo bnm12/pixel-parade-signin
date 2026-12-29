@@ -1,0 +1,43 @@
+* { box-sizing: border-box }
+body {
+  margin: auto;
+  width: min(91%, 72rem);
+  background: #13102d;
+  color: #fff6ed;
+  font: 1.1rem/1.6 system-ui, sans-serif;
+}
+header, footer, .brand { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap }
+header, footer { justify-content: space-between; padding: 1.5rem 0 }
+header { border-bottom: 1px solid #433963 }
+footer, section:not(.hero) { border-top: 1px solid #433963 }
+.brand { font-size: 1.35rem; font-weight: 750; color: inherit; letter-spacing: -.05em; text-decoration: none }
+a { color: #cec3ff; text-underline-offset: .22em; overflow-wrap: anywhere }
+a:hover { color: white }
+a:focus-visible { outline: 3px solid #ffb55b; outline-offset: 5px }
+section { padding: clamp(2.5rem, 6vw, 5rem) 0 }
+.hero { display: grid; grid-template-columns: 1fr 1.2fr; align-items: center }
+.hero img { width: 100%; height: auto }
+.label, .steps li::before { color: #ffba78; font-size: .86rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase }
+h1, h2, h3 { margin: 0; line-height: 1.1; letter-spacing: -.045em }
+h1 { font-size: clamp(2.75rem, 5.3vw, 4.65rem) }
+em { color: #c3aeff; font-style: normal }
+h2 { font-size: clamp(1.8rem, 4vw, 2.6rem) }
+h3 { font-size: 1.4rem; margin: .65rem 0; color: #fff6ed }
+p, li, footer { color: #d7d2e8 }
+strong { color: #fff6ed }
+.hero p:not(.label) { max-width: 33ch; font-size: 1.25rem }
+.action { display: inline-block; padding: .8rem 1.3rem; background: #c3aeff; color: #13102d; border-radius: 2rem; text-decoration: none; font-weight: 700 }
+.action:hover { background: #fff6ed; color: #13102d }
+.steps { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin: 2rem 0 0 }
+.steps li::before { content: counter(list-item, decimal-leading-zero) }
+.sources p, article { max-width: 65ch }
+article { margin: 3rem auto 5rem }
+article h2 { font-size: 1.65rem; margin-top: 2.25rem; scroll-margin-top: 1rem }
+article li { margin-bottom: .85rem }
+article ul { padding-left: 1.25rem }
+@media (max-width: 48rem) {
+  .hero, .steps { grid-template-columns: 1fr; gap: 2rem }
+  .hero img { max-width: 28rem; margin: auto }
+  header, footer { font-size: .96rem }
+  .brand { font-size: 1.15rem }
+}
