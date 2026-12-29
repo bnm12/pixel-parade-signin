@@ -108,13 +108,106 @@ window.oneDrive = (() => {
     return { photos, drive: root.drive, folderId: root.folderId };
   }
 
+  function jsonStringUtf8Bytes(value) {
+    const len = value.length;
+    let bytes = len + 2;
+    for (let i = 0; i < len; i++) {
+      const code = value.charCodeAt(i);
+      if (code >= 0x20 && code < 0x80) {
+        if (code === 0x22 || code === 0x5c) bytes += 1;
+      } else if (code < 0x20) {
+        bytes += (code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d) ? 1 : 5;
+      } else if (code < 0x800) {
+        bytes += 1;
+      } else if (code >= 0xd800 && code <= 0xdbff) {
+        const next = i + 1 < len ? value.charCodeAt(i + 1) : 0;
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 2;
+          i++;
+        } else {
+          bytes += 5;
+        }
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        bytes += 5;
+      } else {
+        bytes += 2;
+      }
+    }
+    return bytes;
+  }
+
+  function jsonNumberBytes(value) {
+    if (!Number.isFinite(value)) return 4;
+    if (Number.isInteger(value) && value > -1e15 && value < 1e15) {
+      if (value === 0) return 1;
+      let n = value < 0 ? -value : value;
+      let digits = value < 0 ? 2 : 1;
+      while (n >= 10) {
+        n = Math.floor(n / 10);
+        digits++;
+      }
+      return digits;
+    }
+    return String(value).length;
+  }
+
+  const hasOwn = Object.prototype.hasOwnProperty;
+
+  function unwrapJsonValue(value, key) {
+    if (value !== null && (typeof value === 'object' || typeof value === 'function') && typeof value.toJSON === 'function') {
+      return value.toJSON(key);
+    }
+    return value;
+  }
+
+  function jsonUtf8BytesResolved(value) {
+    if (value === null) return 4;
+    const type = typeof value;
+    if (type === 'string') return jsonStringUtf8Bytes(value);
+    if (type === 'number') return jsonNumberBytes(value);
+    if (type === 'boolean') return value ? 4 : 5;
+    if (type === 'bigint') throw new TypeError('Do not know how to serialize a BigInt');
+    if (type !== 'object') return 0;
+    if (Array.isArray(value)) {
+      let bytes = 2;
+      for (let i = 0; i < value.length; i++) {
+        if (i > 0) bytes += 1;
+        const item = value[i];
+        const resolved = item !== null && (typeof item === 'object' || typeof item === 'function')
+          ? unwrapJsonValue(item, String(i)) : item;
+        if (resolved === undefined || typeof resolved === 'function' || typeof resolved === 'symbol') {
+          bytes += 4;
+        } else {
+          bytes += jsonUtf8BytesResolved(resolved);
+        }
+      }
+      return bytes;
+    }
+    let bytes = 2;
+    let first = true;
+    for (const key in value) {
+      if (!hasOwn.call(value, key)) continue;
+      const raw = value[key];
+      const resolved = raw !== null && (typeof raw === 'object' || typeof raw === 'function')
+        ? unwrapJsonValue(raw, key) : raw;
+      if (resolved === undefined || typeof resolved === 'function' || typeof resolved === 'symbol') continue;
+      if (!first) bytes += 1;
+      first = false;
+      bytes += jsonStringUtf8Bytes(key) + 1 + jsonUtf8BytesResolved(resolved);
+    }
+    return bytes;
+  }
+
+  function jsonUtf8Bytes(value) {
+    return jsonUtf8BytesResolved(unwrapJsonValue(value, ''));
+  }
+
   async function transfer(selection, send) {
     const { photos, drive, folderId } = selection;
     if (!photos.length || photos.length > 20000) throw new Error('Invalid number of photos');
-    const encoder = new TextEncoder();
     let sequence = 0, batch = [], size = 0, total = 0;
     for (const photo of photos) {
-      const length = encoder.encode(JSON.stringify(photo)).length + 1;
+      const length = jsonUtf8Bytes(photo) + 1;
       total += length;
       if (total > 30 * 1024 * 1024 || length > 80000) throw new Error('Record too large');
       if (size + length > 80000 || batch.length === 200) {
