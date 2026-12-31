@@ -216,7 +216,7 @@
       link.hidden = google || rename;
       link.value = '';
       button.textContent = rename ? 'Save name' : google
-        ? (signedIn ? 'Add more from Google Photos' : 'Continue with Google') : 'Add shared link';
+        ? (signedIn ? 'Add more from Google Photos' : 'Connect to Google Photos') : 'Add shared link';
       description.textContent = rename ? 'Change the name of the collection selected on TV.' :
         reconnect ? 'Sign in with the original Google account to restore this contribution.' :
         google ? (guest ? 'Google access stays in memory during this guest session. Choose up to 2,000 photos per batch.' : 'This TV saves your Google access encrypted to reopen your picks. Choose up to 2,000 photos per batch.') :
