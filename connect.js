@@ -325,7 +325,7 @@
     step.textContent = 'PIXEL PARADE';
     description.textContent = 'Keep this tab open. Allow local network access to connect to the TV on your Wi-Fi.';
     note.textContent = 'Only this phone can use this visit. Access ends when the TV closes the screen or after 30 minutes.';
-    if (guest) note.textContent = 'Just viewing · The TV can save this session with everyone’s permission. End the guest session on TV to forget your access.';
+    if (guest) note.textContent = 'Just viewing · This session is temporary. Anyone with the remote can reopen it from Home. Choose Guest options → End guest session on the TV before you leave.';
     status.textContent = '';
     return grant => perform({ op: 'google', ...details(), ...grant });
   }
