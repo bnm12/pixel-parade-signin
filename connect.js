@@ -72,6 +72,7 @@
   const endpoint = packed ? `http://${Array.from(packed.slice(0, 4)).join('.')}:${packed[4] * 256 + packed[5]}/connect` : null;
   const pairing = packed ? encode64(packed.slice(6)) : null;
   let publicKey = null;
+  let encryptedReplies = false;
   const clientId = '301214340083-m1ivcsd5d4gr57ueobbgnh7lhj9g6q2v.apps.googleusercontent.com';
   const scope = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
 
@@ -104,9 +105,14 @@
       if (!config.ok) throw new Error('Could not connect to your TV.');
       const info = await config.json();
       const macKey = await crypto.subtle.importKey('raw', decode64(pairing), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-      if (!await crypto.subtle.verify('HMAC', macKey, decode64(info.proof), decode64(info.key))) {
+      const keyBytes = decode64(info.key);
+      const sealed = info.encryptedReplies === true;
+      const proofInput = sealed ? new Uint8Array([1, ...keyBytes]) : keyBytes;
+      if (!await crypto.subtle.verify('HMAC', macKey, decode64(info.proof), proofInput)) {
         throw new Error('TV identity did not match. Scan a new code.');
       }
+      // Older TVs authenticate only the key and encrypt only visit replies.
+      encryptedReplies = sealed || Boolean(visit);
       publicKey = info.key;
     }
     const rsa = await crypto.subtle.importKey('spki', decode64(publicKey),
@@ -121,25 +127,27 @@
       body: JSON.stringify({ key: encode64(wrapped), iv: encode64(iv), data: encode64(ciphertext) }),
       targetAddressSpace: 'local', cache: 'no-store', credentials: 'omit', redirect: 'error'
     });
-    if (visit) {
-      if (!response.ok) throw new Error('Visit unavailable');
-      const envelope = await response.json();
-      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode64(envelope.iv) }, aes, decode64(envelope.data));
-      return JSON.parse(new TextDecoder().decode(plain));
-    }
-    if (drive) {
-      if (!response.ok) throw new Error('Transfer interrupted');
-      const reply = await response.json();
-      if (Boolean(reply.more) !== grant.more) throw new Error('Unexpected transfer response');
-      return;
-    }
-    if (response.status === 409) {
+    if (!visit && !drive && response.status === 409) {
       if (share) return finish('Check your TV', 'Scan a new code and try a different link.', false);
       finish('Check your TV', 'Google Photos could not open this selection. Try the original account or choose new photos.', false);
       return;
     }
-    if (!response.ok) throw new Error('Could not connect to your TV. Check Wi-Fi and local network permissions.');
-    const reply = await response.json();
+    if (!response.ok) {
+      if (visit) throw new Error('Visit unavailable');
+      if (drive) throw new Error('Transfer interrupted');
+      throw new Error('Could not connect to your TV. Check Wi-Fi and local network permissions.');
+    }
+    let reply = await response.json();
+    if (encryptedReplies) {
+      if (typeof reply.iv !== 'string' || typeof reply.data !== 'string') throw new Error('Invalid TV reply');
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode64(reply.iv) }, aes, decode64(reply.data));
+      reply = JSON.parse(new TextDecoder().decode(plain));
+    }
+    if (visit) return reply;
+    if (drive) {
+      if (Boolean(reply.more) !== grant.more) throw new Error('Unexpected transfer response');
+      return;
+    }
     if (share) return finish('Link sent', 'Check your TV to see whether the photos opened.', true);
     const temporary = offline && reply.renewable === false;
     if (reply.restored === true) {
